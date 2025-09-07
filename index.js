@@ -15,13 +15,18 @@ const io = new Server(server, {
 let roomCounter = 1;
 let rooms = {};
 
-// Word structure validation
+// Structure validation
 function checkStructure(word, room) {
+  word = word.toLowerCase();
   if (word.length < 4) return false;
-  if (room.wordHistory.includes(word.toLowerCase())) return false;
+
+  // duplicate check
+  if (room.wordHistory.includes(word)) return false;
+
+  // last letter check
   if (room.wordHistory.length > 0) {
     let lastChar = room.wordHistory[room.wordHistory.length - 1].slice(-1);
-    if (word[0].toLowerCase() !== lastChar.toLowerCase()) return false;
+    if (word[0] !== lastChar) return false;
   }
   return true;
 }
@@ -33,7 +38,7 @@ async function validateWord(word) {
       `https://api.dictionaryapi.dev/api/v2/entries/en/${word}`
     );
     return res.data && res.data.length > 0;
-  } catch (err) {
+  } catch {
     return false;
   }
 }
@@ -41,7 +46,7 @@ async function validateWord(word) {
 io.on("connection", (socket) => {
   console.log("🔌 User connected:", socket.id);
 
-  // Player join
+  // Join game
   socket.on("join_game", ({ player, name }, cb) => {
     let assignedRoom = null;
     for (const [id, room] of Object.entries(rooms)) {
@@ -90,12 +95,26 @@ io.on("connection", (socket) => {
     if (!room || !room.started) return;
     if (room.turn !== player) return;
 
-    const isValid = (await validateWord(word)) && checkStructure(word, room);
+    word = word.trim().toLowerCase();
 
-    if (isValid) room.wordHistory.push(word.toLowerCase());
-    room.scores[player] += isValid ? 1 : -1;
+    let isValid = false;
 
-    room.turn = player === "player1" ? "player2" : "player1";
+    // structure + dictionary validate
+    if (checkStructure(word, room)) {
+      const validInDict = await validateWord(word);
+      if (validInDict) isValid = true;
+    }
+
+    if (isValid) {
+      room.wordHistory.push(word);
+      room.scores[player] += 1;
+      // only change turn if valid
+      room.turn = player === "player1" ? "player2" : "player1";
+    } else {
+      // invalid → minus score but SAME player will retry
+      room.scores[player] -= 1;
+    }
+
     io.to(roomId).emit("update", room);
   });
 
@@ -137,5 +156,5 @@ io.on("connection", (socket) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.get("/", (req, res) => res.send("Shiritori Server Running"));
-server.listen(PORT, () => console.log("✅ Server running on port", PORT));
+app.get("/", (req, res) => res.send("Shiritori Server Running ✅"));
+server.listen(PORT, () => console.log("🚀 Server running on port", PORT));
