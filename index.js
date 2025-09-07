@@ -20,10 +20,10 @@ function checkStructure(word, room) {
   word = word.toLowerCase();
   if (word.length < 4) return false;
 
-  // duplicate check
+  // duplicate
   if (room.wordHistory.includes(word)) return false;
 
-  // last letter check
+  // last letter match
   if (room.wordHistory.length > 0) {
     let lastChar = room.wordHistory[room.wordHistory.length - 1].slice(-1);
     if (word[0] !== lastChar) return false;
@@ -31,7 +31,7 @@ function checkStructure(word, room) {
   return true;
 }
 
-// DictionaryAPI validation
+// DictionaryAPI
 async function validateWord(word) {
   try {
     const res = await axios.get(
@@ -46,7 +46,7 @@ async function validateWord(word) {
 io.on("connection", (socket) => {
   console.log("🔌 User connected:", socket.id);
 
-  // Join game
+  // Join
   socket.on("join_game", ({ player, name }, cb) => {
     let assignedRoom = null;
     for (const [id, room] of Object.entries(rooms)) {
@@ -78,7 +78,7 @@ io.on("connection", (socket) => {
     } else cb({ ok: false, message: "Slot already taken" });
   });
 
-  // Start game
+  // Start
   socket.on("start_game", ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -99,7 +99,6 @@ io.on("connection", (socket) => {
 
     let isValid = false;
 
-    // structure + dictionary validate
     if (checkStructure(word, room)) {
       const validInDict = await validateWord(word);
       if (validInDict) isValid = true;
@@ -108,17 +107,33 @@ io.on("connection", (socket) => {
     if (isValid) {
       room.wordHistory.push(word);
       room.scores[player] += 1;
-      // only change turn if valid
+      // next turn
       room.turn = player === "player1" ? "player2" : "player1";
     } else {
-      // invalid → minus score but SAME player will retry
+      // invalid word → -1 and turn swap
       room.scores[player] -= 1;
+      room.turn = player === "player1" ? "player2" : "player1";
+      // send warning to that player
+      io.to(room.players[player]).emit("warning", "⚠️ Invalid word!");
     }
 
     io.to(roomId).emit("update", room);
   });
 
-  // End game
+  // Timeout handler
+  socket.on("timeout", ({ roomId, player }) => {
+    const room = rooms[roomId];
+    if (!room || !room.started) return;
+    if (room.turn !== player) return;
+
+    room.scores[player] -= 1;
+    room.turn = player === "player1" ? "player2" : "player1";
+
+    io.to(room.players[player]).emit("warning", "⏳ Time’s up!");
+    io.to(roomId).emit("update", room);
+  });
+
+  // End
   socket.on("end_game", ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -134,7 +149,7 @@ io.on("connection", (socket) => {
     io.to(roomId).emit("game_ended", { room, winner });
   });
 
-  // Reset
+  // Reset (new round start possible)
   socket.on("reset_game", ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return;
